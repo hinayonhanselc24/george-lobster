@@ -1,4 +1,4 @@
-﻿  import { Fragment, useEffect, useMemo, useState } from "react";
+﻿import { Fragment, useEffect, useMemo, useState } from "react";
 
   // Prices are editable in the app. Double-check them against your real menu.
   const DEFAULT_ITEMS = [
@@ -1222,28 +1222,22 @@
     return Math.min(9999, Math.max(0, Math.floor(sum)));
   }
 
-  // Quantity box: type a number or a sum, applied on Enter or when you leave the box
-  function QtyInput({ value, onCommit, label }) {
-    const [text, setText] = useState(null); // null = not being edited
-
-    const commit = () => {
-      if (text !== null) {
-        onCommit(evalSum(text));
-        setText(null);
-      }
-    };
+  // Quantity box: type a number or a sum. The box keeps exactly what you typed (like 2+3),
+  // while the totals use the result (5). Both are saved, so a refresh changes nothing.
+  function QtyInput({ value, text, onType, label }) {
+    const shown = text ?? String(value);
 
     return (
       <input
         type="text"
         className="qty-input"
-        value={text === null ? String(value) : text}
+        value={shown}
+        style={shown.length > 4 ? { width: `${Math.min(shown.length, 12) + 1}ch` } : undefined}
         onFocus={(e) => {
-          setText(String(value));
-          e.target.select();
+          // A plain number gets selected so you can type over it; a sum stays so you can add to it
+          if (/^\d*$/.test(shown)) e.target.select();
         }}
-        onChange={(e) => setText(e.target.value.replace(/[^\d+\-\s]/g, ""))}
-        onBlur={commit}
+        onChange={(e) => onType(e.target.value.replace(/[^\d+\-\s]/g, ""))}
         onKeyDown={(e) => {
           if (e.key === "Enter") e.target.blur();
         }}
@@ -1370,6 +1364,8 @@
   export default function App() {
     const [items, setItems] = useState(loadItems);
     const [qty, setQty] = useState(() => load("gl_qty", {}));
+  // What was typed in each quantity box, e.g. "2+3"
+  const [qtyText, setQtyText] = useState(() => load("gl_qty_text", {}));
     const [history, setHistory] = useState(() => load("gl_history", []));
     const [editing, setEditing] = useState(false);
 
@@ -1414,6 +1410,7 @@
 
     useEffect(() => save("gl_items", items), [items]);
     useEffect(() => save("gl_qty", qty), [qty]);
+  useEffect(() => save("gl_qty_text", qtyText), [qtyText]);
     useEffect(() => save("gl_history", history), [history]);
     useEffect(() => save("gl_lock", lock), [lock]);
     useEffect(() => save("gl_packs", packs), [packs]);
@@ -1443,13 +1440,16 @@
       setDialog(null);
     };
 
-    const change = (id, delta) =>
+    // + and − replace a typed sum with the new number
+    const change = (id, delta) => {
       setQty((q) => ({ ...q, [id]: Math.max(0, (q[id] || 0) + delta) }));
+      setQtyText(({ [id]: _, ...rest }) => rest);
+    };
 
-    // Type the quantity directly (whole numbers, 0 or more)
-    const setQtyValue = (id, value) => {
-      const n = Math.min(9999, Math.max(0, Math.floor(Number(value) || 0)));
-      setQty((q) => ({ ...q, [id]: n }));
+    // Typed in the box: keep the text as written and count its result
+    const typeQty = (id, text) => {
+      setQtyText((t) => ({ ...t, [id]: text }));
+      setQty((q) => ({ ...q, [id]: evalSum(text) }));
     };
 
     // While typing, the raw text is kept so the field can be cleared and retyped
@@ -1555,6 +1555,7 @@
       setHistory((h) => [entry, ...h.filter((x) => x.date !== date)].sort(byDateDesc));
       setCloseDate(null);
       setQty({});
+      setQtyText({});
       setPacks(String(lobsterLeftPacks)); // leftover lobster carries over to the next day
       if (lobsterLeftPacks === 0) setChillerDate(todayKey()); // empty chiller: next packs start fresh
     };
@@ -1569,6 +1570,7 @@
       });
       if (!ok) return;
       setQty({});
+      setQtyText({});
     };
 
     // Saved days: view / edit / delete
@@ -1792,7 +1794,8 @@
                       <button onClick={() => change(i.id, -1)}>−</button>
                       <QtyInput
                         value={n}
-                        onCommit={(v) => setQtyValue(i.id, v)}
+                        text={qtyText[i.id]}
+                        onType={(t) => typeQty(i.id, t)}
                         label={`Quantity for ${i.name}`}
                       />
                       <button onClick={() => change(i.id, 1)}>+</button>
@@ -1908,6 +1911,7 @@
                               <td colSpan={4}>
                                 {h.items && h.items.length > 0 ? (
                                   <>
+                                    <SummaryTable items={h.items} />
                                     <table className="detail">
                                       <thead>
                                         <tr>
@@ -1928,7 +1932,6 @@
                                         ))}
                                       </tbody>
                                     </table>
-                                    <SummaryTable items={h.items} />
                                     {slow && (
                                       <p className="slow-note">
                                         Slow day: lobster sales were {aed(lobsterSales)} (AED{" "}
@@ -2035,6 +2038,23 @@
   .gl table.detail td { border-bottom: 1px solid #f3f4f6; padding: 4px; white-space: normal; background: none; }
   .gl table.detail.summary { margin-top: 12px; }
   .gl table.detail tr.sum-total td { font-weight: 700; background: #fef2f2; }
+
+  /* Summary sits on top of the day's food list */
+  .gl .detail-row table.detail.summary { margin-top: 0; margin-bottom: 12px; }
+
+  /* Lobster & shrimp summary: compact card style */
+  .gl table.detail.summary { border-collapse: separate; border-spacing: 0; border: 1px solid #fecaca; border-radius: 10px; font-variant-numeric: tabular-nums; }
+  .gl table.detail.summary thead th { background: #b91c1c; color: #fff; font-size: 10px; letter-spacing: .06em; padding: 7px 10px; border-bottom: none; }
+  .gl table.detail.summary thead th:first-child { border-top-left-radius: 9px; }
+  .gl table.detail.summary thead th:last-child { border-top-right-radius: 9px; }
+  .gl table.detail.summary th:nth-child(n+2), .gl table.detail.summary td:nth-child(n+2) { text-align: right; }
+  .gl table.detail.summary th:nth-child(2), .gl table.detail.summary td:nth-child(2) { width: 48px; }
+  .gl table.detail.summary td { font-size: 12px; padding: 5px 10px; border-bottom: 1px solid #f3f4f6; background: #fff; }
+  .gl table.detail.summary tr:not(.sum-total) td:first-child { padding-left: 20px; color: #4b5563; }
+  .gl table.detail.summary tr.sum-total td { background: #fef2f2; color: #b91c1c; border-top: 1px solid #fecaca; border-bottom: 1px solid #fecaca; }
+  .gl table.detail.summary tbody tr:nth-child(6).sum-total td { background: #fff7ed; color: #c2410c; border-top-color: #fed7aa; border-bottom: none; }
+  .gl table.detail.summary tbody tr:last-child td:first-child { border-bottom-left-radius: 9px; }
+  .gl table.detail.summary tbody tr:last-child td:last-child { border-bottom-right-radius: 9px; }
   .gl .slow-badge { margin-left: 8px; font-size: 11px; font-weight: 600; background: #fef3c7; color: #92400e; border: 1px solid #fcd34d; border-radius: 999px; padding: 1px 8px; }
   .gl .slow-note { background: #fffbeb; border: 1px solid #fcd34d; color: #92400e; border-radius: 8px; padding: 8px 12px; margin: 10px 0 0; font-size: 14px; white-space: normal; }
   .gl .today-box { display: flex; gap: 12px; margin: 8px 0; }
@@ -2113,6 +2133,10 @@
     .gl .line { width: 62px; font-size: 12px; }
     .gl th, .gl td { font-size: 12px; padding: 5px 3px; }
     .gl table.detail th { font-size: 10px; }
+    .gl table.detail.summary thead th { font-size: 9px; padding: 6px 8px; }
+    .gl table.detail.summary td { font-size: 11px; padding: 4px 8px; }
+    .gl table.detail.summary tr:not(.sum-total) td:first-child { padding-left: 14px; }
+    .gl table.detail.summary th:nth-child(2), .gl table.detail.summary td:nth-child(2) { width: 36px; }
     .gl .row-actions button { font-size: 11px; padding: 4px 8px; }
     .gl .hint { font-size: 11px; }
     .gl .today-box { gap: 8px; }
