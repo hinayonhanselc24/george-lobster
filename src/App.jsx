@@ -10,8 +10,10 @@
     { id: "sm-l", cat: "Classic Rolls", name: "Shrimp Roll Maine (Large)", price: 65 },
     { id: "sc-r", cat: "Classic Rolls", name: "Shrimp Roll Connecticut (Regular)", price: 40 },
     { id: "sc-l", cat: "Classic Rolls", name: "Shrimp Roll Connecticut (Large)", price: 65 },
-    { id: "lit", cat: "Special Rolls", name: "Little Italy Roll", price: 65 },
-    { id: "spy", cat: "Special Rolls", name: "Spicy Hot Roll", price: 65 },
+    { id: "lit-r", cat: "Special Rolls", name: "Little Italy Roll (Regular)", price: 65 },
+    { id: "lit-l", cat: "Special Rolls", name: "Little Italy Roll (Large)", price: 95 },
+    { id: "spy-r", cat: "Special Rolls", name: "Spicy Hot Roll (Regular)", price: 65 },
+    { id: "spy-l", cat: "Special Rolls", name: "Spicy Hot Roll (Large)", price: 95 },
     { id: "gch", cat: "Snacks", name: "Grilled Cheese", price: 25 },
     { id: "cod", cat: "Snacks", name: "Cod Bites", price: 45 },
     { id: "gfr", cat: "Sides", name: "Golden Fries", price: 30 },
@@ -19,7 +21,12 @@
     { id: "swb", cat: "Dessert", name: "Sweet Buns", price: 15 },
   ];
 
-  const todayKey = () => new Date().toISOString().slice(0, 10);
+  // Local date (not UTC), so a sale after midnight in Dubai is saved under the right day
+  const todayKey = () => {
+    const d = new Date();
+    const p = (n) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  };
 
   function load(key, fallback) {
     try {
@@ -38,11 +45,78 @@
     }
   }
 
+  // Always build the menu from DEFAULT_ITEMS, keeping any prices saved earlier.
+  // This also repairs older saved menus that had duplicate ids.
+  function loadItems() {
+    const stored = load("gl_items", []);
+    const saved = {};
+    if (Array.isArray(stored)) {
+      for (const s of stored) {
+        if (s && s.id && Number.isFinite(Number(s.price))) saved[s.id] = Number(s.price);
+      }
+    }
+    return DEFAULT_ITEMS.map((i) => ({
+      ...i,
+      price: saved[i.id] !== undefined ? saved[i.id] : i.price,
+    }));
+  }
+
+  const num = (v) => Number(v) || 0;
   const aed = (n) => `AED ${Number(n).toLocaleString("en-US")}`;
   const byDateDesc = (a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0);
 
+  function downloadFile(filename, text, type) {
+    const blob = new Blob([text], { type });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  // Turns text like "3+3+3+3" into 12. Only numbers, + and − are allowed.
+  function evalSum(text) {
+    const parts = String(text).replace(/\s+/g, "").match(/[+-]?\d+/g);
+    if (!parts) return 0;
+    const sum = parts.reduce((s, p) => s + Number(p), 0);
+    return Math.min(9999, Math.max(0, Math.floor(sum)));
+  }
+
+  // Quantity box: type a number or a sum, applied on Enter or when you leave the box
+  function QtyInput({ value, onCommit, label }) {
+    const [text, setText] = useState(null); // null = not being edited
+
+    const commit = () => {
+      if (text !== null) {
+        onCommit(evalSum(text));
+        setText(null);
+      }
+    };
+
+    return (
+      <input
+        type="text"
+        className="qty-input"
+        value={text === null ? String(value) : text}
+        onFocus={(e) => {
+          setText(String(value));
+          e.target.select();
+        }}
+        onChange={(e) => setText(e.target.value.replace(/[^\d+\-\s]/g, ""))}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") e.target.blur();
+        }}
+        aria-label={label}
+      />
+    );
+  }
+
   export default function App() {
-    const [items, setItems] = useState(() => load("gl_items", DEFAULT_ITEMS));
+    const [items, setItems] = useState(loadItems);
     const [qty, setQty] = useState(() => load("gl_qty", {}));
     const [history, setHistory] = useState(() => load("gl_history", []));
     const [editing, setEditing] = useState(false);
@@ -61,17 +135,30 @@
     const change = (id, delta) =>
       setQty((q) => ({ ...q, [id]: Math.max(0, (q[id] || 0) + delta) }));
 
+    // Type the quantity directly (whole numbers, 0 or more)
+    const setQtyValue = (id, value) => {
+      const n = Math.min(9999, Math.max(0, Math.floor(Number(value) || 0)));
+      setQty((q) => ({ ...q, [id]: n }));
+    };
+
+    // While typing, the raw text is kept so the field can be cleared and retyped
     const setPrice = (id, value) =>
-      setItems((list) =>
-        list.map((i) => (i.id === id ? { ...i, price: Number(value) || 0 } : i))
-      );
+      setItems((list) => list.map((i) => (i.id === id ? { ...i, price: value } : i)));
+
+    const toggleEditing = () => {
+      if (editing) {
+        // Leaving edit mode: turn typed text into real numbers
+        setItems((list) => list.map((i) => ({ ...i, price: Math.max(0, num(i.price)) })));
+      }
+      setEditing((e) => !e);
+    };
 
     const { total, count } = useMemo(() => {
       let t = 0;
       let c = 0;
       for (const i of items) {
         const n = qty[i.id] || 0;
-        t += n * i.price;
+        t += n * num(i.price);
         c += n;
       }
       return { total: t, count: c };
@@ -81,27 +168,58 @@
 
     const closeDay = () => {
       if (count === 0) return;
+
       // Save what was sold, with the price at the time, so later price changes don't alter history
       const sold = items
         .filter((i) => (qty[i.id] || 0) > 0)
         .map((i) => ({
           id: i.id,
           name: i.name,
-          price: i.price,
+          price: num(i.price),
           qty: qty[i.id],
         }));
-      const entry = { date: todayKey(), total, count, items: sold };
-      setHistory((h) =>
-        [entry, ...h.filter((x) => x.date !== entry.date)].sort(byDateDesc)
-      );
+
+      const date = todayKey();
+      const existing = history.find((x) => x.date === date);
+
+      let entry = { date, total, count, items: sold };
+
+      if (existing) {
+        const ok = window.confirm(
+          `${date} is already saved (${existing.count} items, ${aed(existing.total)}).\n\n` +
+            `Add today's sales (${count} items, ${aed(total)}) to that day?`
+        );
+        if (!ok) return;
+
+        // Merge item lines by id and price
+        const merged = [...(existing.items || []).map((x) => ({ ...x }))];
+        for (const s of sold) {
+          const match = merged.find((m) => m.id === s.id && m.price === s.price);
+          if (match) match.qty += s.qty;
+          else merged.push({ ...s });
+        }
+        entry = {
+          date,
+          total: existing.total + total,
+          count: existing.count + count,
+          items: merged,
+        };
+      } else if (!window.confirm(`Close the day and save ${count} items, ${aed(total)}?`)) {
+        return;
+      }
+
+      setHistory((h) => [entry, ...h.filter((x) => x.date !== date)].sort(byDateDesc));
       setQty({});
     };
 
-    const resetToday = () => setQty({});
+    const resetToday = () => {
+      if (count === 0) return;
+      if (!window.confirm("Reset all of today's counts to zero?")) return;
+      setQty({});
+    };
 
     // Saved days: view / edit / delete
-    const toggleOpen = (date) =>
-      setOpenDate((d) => (d === date ? null : date));
+    const toggleOpen = (date) => setOpenDate((d) => (d === date ? null : date));
 
     const startEdit = (h) => {
       setEditDate(h.date);
@@ -113,11 +231,18 @@
     const saveEdit = () => {
       if (!draft.date) return;
       const original = history.find((x) => x.date === editDate);
+      if (!original) return;
+
+      // Changing to a date that already has a saved day would replace that day
+      if (draft.date !== editDate && history.some((x) => x.date === draft.date)) {
+        if (!window.confirm(`${draft.date} already has a saved day. Replace it?`)) return;
+      }
+
       const updated = {
         ...original, // keeps the saved list of items sold
         date: draft.date,
-        count: Math.max(0, Number(draft.count) || 0),
-        total: Math.max(0, Number(draft.total) || 0),
+        count: Math.max(0, num(draft.count)),
+        total: Math.max(0, num(draft.total)),
       };
       setHistory((h) =>
         [
@@ -135,6 +260,33 @@
       setHistory((h) => h.filter((x) => x.date !== date));
       if (editDate === date) setEditDate(null);
       if (openDate === date) setOpenDate(null);
+    };
+
+    // Backups
+    const exportJson = () =>
+      downloadFile(
+        `george-lobster-backup-${todayKey()}.json`,
+        JSON.stringify({ items, history }, null, 2),
+        "application/json"
+      );
+
+    const exportCsv = () => {
+      const q = (s) => `"${String(s).replace(/"/g, '""')}"`;
+      const rows = [["Date", "Food", "Qty", "Price", "Subtotal"]];
+      for (const h of [...history].sort((a, b) => (a.date < b.date ? -1 : 1))) {
+        if (h.items && h.items.length) {
+          for (const it of h.items) {
+            rows.push([h.date, it.name, it.qty, it.price, it.qty * it.price]);
+          }
+        } else {
+          rows.push([h.date, "(no item details)", h.count, "", h.total]);
+        }
+      }
+      downloadFile(
+        `george-lobster-sales-${todayKey()}.csv`,
+        rows.map((r) => r.map(q).join(",")).join("\n"),
+        "text/csv"
+      );
     };
 
     const grandTotal = history.reduce((sum, h) => sum + h.total, 0);
@@ -160,7 +312,7 @@
         </section>
 
         <div className="actions">
-          <button onClick={() => setEditing((e) => !e)}>
+          <button onClick={toggleEditing}>
             {editing ? "Done editing prices" : "Edit prices"}
           </button>
           <button onClick={resetToday}>Reset counts</button>
@@ -186,6 +338,7 @@
                           <input
                             type="number"
                             min="0"
+                            inputMode="decimal"
                             value={i.price}
                             onChange={(e) => setPrice(i.id, e.target.value)}
                           />
@@ -196,10 +349,14 @@
                     </div>
                     <div className="counter">
                       <button onClick={() => change(i.id, -1)}>−</button>
-                      <span>{n}</span>
+                      <QtyInput
+                        value={n}
+                        onCommit={(v) => setQtyValue(i.id, v)}
+                        label={`Quantity for ${i.name}`}
+                      />
                       <button onClick={() => change(i.id, 1)}>+</button>
                     </div>
-                    <div className="line">{aed(n * i.price)}</div>
+                    <div className="line">{aed(n * num(i.price))}</div>
                   </div>
                 );
               })}
@@ -226,6 +383,12 @@
                   <tbody>
                     {history.map((h) => {
                       const isOpen = openDate === h.date;
+                      const itemsTotal = (h.items || []).reduce(
+                        (s, it) => s + it.qty * it.price,
+                        0
+                      );
+                      const mismatch =
+                        h.items && h.items.length > 0 && itemsTotal !== h.total;
                       return (
                         <Fragment key={h.date}>
                           {editDate === h.date ? (
@@ -297,26 +460,35 @@
                             <tr className="detail-row">
                               <td colSpan={4}>
                                 {h.items && h.items.length > 0 ? (
-                                  <table className="detail">
-                                    <thead>
-                                      <tr>
-                                        <th>Food</th>
-                                        <th>Qty</th>
-                                        <th>Price</th>
-                                        <th>Subtotal</th>
-                                      </tr>
-                                    </thead>
-                                    <tbody>
-                                      {h.items.map((it) => (
-                                        <tr key={it.id}>
-                                          <td>{it.name}</td>
-                                          <td>{it.qty}</td>
-                                          <td>{aed(it.price)}</td>
-                                          <td>{aed(it.qty * it.price)}</td>
+                                  <>
+                                    <table className="detail">
+                                      <thead>
+                                        <tr>
+                                          <th>Food</th>
+                                          <th>Qty</th>
+                                          <th>Price</th>
+                                          <th>Subtotal</th>
                                         </tr>
-                                      ))}
-                                    </tbody>
-                                  </table>
+                                      </thead>
+                                      <tbody>
+                                        {h.items.map((it, idx) => (
+                                          <tr key={`${it.id}-${it.price}-${idx}`}>
+                                            <td>{it.name}</td>
+                                            <td>{it.qty}</td>
+                                            <td>{aed(it.price)}</td>
+                                            <td>{aed(it.qty * it.price)}</td>
+                                          </tr>
+                                        ))}
+                                      </tbody>
+                                    </table>
+                                    {mismatch && (
+                                      <p className="muted hint">
+                                        Note: the day's total was edited by hand
+                                        ({aed(h.total)}), so it differs from the items above
+                                        ({aed(itemsTotal)}).
+                                      </p>
+                                    )}
+                                  </>
                                 ) : (
                                   <p className="muted">
                                     No item details were saved for this day.
@@ -334,6 +506,10 @@
               <p className="grand">
                 All saved days: <strong>{aed(grandTotal)}</strong>
               </p>
+              <div className="actions">
+                <button onClick={exportCsv}>Export CSV</button>
+                <button onClick={exportJson}>Backup (JSON)</button>
+              </div>
             </>
           )}
         </section>
@@ -364,7 +540,9 @@
   .gl .price-edit input { width: 70px; margin-left: 6px; padding: 2px 6px; }
   .gl .counter { display: flex; align-items: center; gap: 8px; }
   .gl .counter button { width: 34px; height: 34px; font-size: 18px; padding: 0; }
-  .gl .counter span { min-width: 24px; text-align: center; font-weight: 600; }
+  .gl .counter .qty-input { width: 72px; height: 34px; text-align: center; font-weight: 600; font-size: 16px; border: 1px solid #d1d5db; border-radius: 8px; padding: 0 4px; -moz-appearance: textfield; }
+  .gl .counter .qty-input::-webkit-outer-spin-button,
+  .gl .counter .qty-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
   .gl .line { width: 90px; text-align: right; font-variant-numeric: tabular-nums; }
   .gl .table-wrap { overflow-x: auto; }
   .gl table { width: 100%; border-collapse: collapse; }
