@@ -506,7 +506,7 @@
 
     const sorted = [...history].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
     const exportedOn = fmtLong(todayKey());
-    const sub = `Sheraton Jumeirah Beach Resort · Sales report · exported ${exportedOn}`;
+    const sub = `Sheraton Jumeirah · Sales report · exported ${exportedOn}`;
 
     // Sheets are created now so the tab order is fixed; they are filled below
     const S = wb.addWorksheet("Summary", {
@@ -945,7 +945,7 @@
       sr++;
     }
 
-    note(S, sr, 2, 8, `Food Truck George Lobster · Sheraton Jumeirah Beach Resort · generated ${exportedOn}. All amounts are in AED.`);
+    note(S, sr, 2, 8, `Food Truck George Lobster · Sheraton Jumeirah · generated ${exportedOn}. All amounts are in AED.`);
     setupPrint(S, false, 0);
 
     return wb.xlsx.writeBuffer();
@@ -1693,7 +1693,7 @@
 
         <header>
           <h1>Food Truck George Lobster</h1>
-          <p>Sheraton Jumeirah Beach Resort · Daily sales calculator</p>
+          <p>Sheraton Jumeirah · Daily sales calculator</p>
         </header>
 
         <section className="summary">
@@ -2094,4 +2094,65 @@
   .gl .modal-actions button { padding: 9px 16px; }
   .gl button:disabled, .gl .modal-input:disabled { opacity: .5; cursor: not-allowed; }
   .gl button.danger-solid { background: #7f1d1d; border-color: #7f1d1d; }
+
+  /* ---- Phones and small screens: smaller text and tighter spacing ---- */
+  .gl .info { min-width: 0; }
+  @media (max-width: 600px) {
+    .gl { padding: 10px; font-size: 14px; }
+    .gl h1 { font-size: 20px; }
+    .gl header p { font-size: 12px; }
+    .gl .summary { gap: 8px; }
+    .gl .summary div { padding: 8px; }
+    .gl .summary span { font-size: 11px; }
+    .gl .summary strong { font-size: 18px; }
+    .gl .actions { gap: 6px; }
+    .gl button { font-size: 12px; padding: 7px 10px; }
+    .gl .cat h2 { font-size: 12px; }
+    .gl .row { gap: 8px; padding: 6px 0; }
+    .gl .name { font-size: 13px; }
+    .gl .price, .gl .price-edit { font-size: 11px; }
+    .gl .counter { gap: 4px; }
+    .gl .counter button { width: 30px; height: 30px; font-size: 16px; }
+    .gl .counter .qty-input { width: 52px; height: 30px; font-size: 16px; }
+    .gl .line { width: 62px; font-size: 12px; }
+    .gl th, .gl td { font-size: 12px; padding: 5px 3px; }
+    .gl table.detail th { font-size: 10px; }
+    .gl .row-actions button { font-size: 11px; padding: 4px 8px; }
+    .gl .hint { font-size: 11px; }
+    .gl .today-box { gap: 8px; }
+    .gl .today-box div { padding: 6px 8px; }
+    .gl .today-box span { font-size: 11px; }
+    .gl .today-box strong { font-size: 13px; }
+    .gl .slow-note, .gl .plan-ok { font-size: 12px; padding: 6px 10px; }
+    .gl .slow-badge, .gl .peak-badge { font-size: 10px; }
+    .gl .close-date { font-size: 12px; }
+    .gl .lobster-box { padding: 10px; }
+    .gl .lobster-box h2 { font-size: 13px; }
+    .gl .packs-input { font-size: 13px; }
+    .gl .packs-input input { font-size: 16px; }
+    .gl .lobster-grid { gap: 6px; }
+    .gl .lobster-grid div { padding: 6px 4px; }
+    .gl .lobster-grid span { font-size: 11px; }
+    .gl .lobster-grid strong { font-size: 14px; }
+    .gl .lobster-grid small { font-size: 10px; }
+    .gl .lobster-left { font-size: 13px; }
+    .gl .expiry { font-size: 11px; }
+    .gl .planner h3 { font-size: 13px; }
+    .gl .planner td small { font-size: 10px; }
+    .gl .grand { font-size: 13px; }
+    .gl .modal { padding: 16px; }
+    .gl .modal h3 { font-size: 16px; }
+    .gl .modal-message { font-size: 13px; }
+  }
+  @media (max-width: 380px) {
+    .gl { padding: 8px; font-size: 13px; }
+    .gl h1 { font-size: 18px; }
+    .gl .summary strong { font-size: 16px; }
+    .gl .name { font-size: 12px; }
+    .gl .counter button { width: 28px; height: 28px; }
+    .gl .counter .qty-input { width: 46px; height: 28px; }
+    .gl .line { width: 54px; font-size: 11px; }
+    .gl th, .gl td { font-size: 11px; }
+    .gl .lobster-grid strong { font-size: 13px; }
+  }
   `;
