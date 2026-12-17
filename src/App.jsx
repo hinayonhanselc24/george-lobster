@@ -77,6 +77,79 @@
     URL.revokeObjectURL(url);
   }
 
+  // Lobster and shrimp rolls, Maine + Connecticut combined, by size
+  const SUMMARY_GROUPS = [
+    { label: "Lobster Roll (Regular)", ids: ["lm-r", "lc-r"] },
+    { label: "Lobster Roll (Large)", ids: ["lm-l", "lc-l"] },
+    { label: "Shrimp Roll (Regular)", ids: ["sm-r", "sc-r"] },
+    { label: "Shrimp Roll (Large)", ids: ["sm-l", "sc-l"] },
+  ];
+
+  function summarize(items) {
+    return SUMMARY_GROUPS.map((g) => {
+      const rows = (items || []).filter((it) => g.ids.includes(it.id));
+      return {
+        label: g.label,
+        qty: rows.reduce((s, it) => s + it.qty, 0),
+        sales: rows.reduce((s, it) => s + it.qty * it.price, 0),
+      };
+    });
+  }
+
+  function SummaryTable({ items, title = "Lobster & shrimp summary", hide = false }) {
+    if (hide) return null;
+    const s = summarize(items);
+    const sumOf = (a, b) => ({
+      qty: a.qty + b.qty,
+      sales: a.sales + b.sales,
+    });
+    const lobster = sumOf(s[0], s[1]);
+    const shrimp = sumOf(s[2], s[3]);
+    return (
+      <table className="detail summary">
+        <thead>
+          <tr>
+            <th>{title}</th>
+            <th>Qty</th>
+            <th>Sales</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>{s[0].label}</td>
+            <td>{s[0].qty}</td>
+            <td>{aed(s[0].sales)}</td>
+          </tr>
+          <tr>
+            <td>{s[1].label}</td>
+            <td>{s[1].qty}</td>
+            <td>{aed(s[1].sales)}</td>
+          </tr>
+          <tr className="sum-total">
+            <td>Total lobster</td>
+            <td>{lobster.qty}</td>
+            <td>{aed(lobster.sales)}</td>
+          </tr>
+          <tr>
+            <td>{s[2].label}</td>
+            <td>{s[2].qty}</td>
+            <td>{aed(s[2].sales)}</td>
+          </tr>
+          <tr>
+            <td>{s[3].label}</td>
+            <td>{s[3].qty}</td>
+            <td>{aed(s[3].sales)}</td>
+          </tr>
+          <tr className="sum-total">
+            <td>Total shrimp</td>
+            <td>{shrimp.qty}</td>
+            <td>{aed(shrimp.sales)}</td>
+          </tr>
+        </tbody>
+      </table>
+    );
+  }
+
   // Turns text like "3+3+3+3" into 12. Only numbers, + and − are allowed.
   function evalSum(text) {
     const parts = String(text).replace(/\s+/g, "").match(/[+-]?\d+/g);
@@ -262,29 +335,37 @@
       if (openDate === date) setOpenDate(null);
     };
 
-    // Backups
-    const exportJson = () =>
-      downloadFile(
-        `george-lobster-backup-${todayKey()}.json`,
-        JSON.stringify({ items, history }, null, 2),
-        "application/json"
-      );
-
+    // Export
     const exportCsv = () => {
       const q = (s) => `"${String(s).replace(/"/g, '""')}"`;
       const rows = [["Date", "Food", "Qty", "Price", "Subtotal"]];
+      // Written as text so Excel never turns the date into a number that shows #####
+      const dateText = (d) => `="${d}"`;
+      const allSummary = summarize(history.flatMap((h) => h.items || []));
+      const totalRows = [
+        [],
+        ["ALL DAYS TOTAL"],
+        ...allSummary.map((s) => ["", s.label, s.qty, "", s.sales]),
+        [
+          "",
+          "All saved days (everything sold)",
+          history.reduce((s, h) => s + h.count, 0),
+          "",
+          history.reduce((s, h) => s + h.total, 0),
+        ],
+      ];
       for (const h of [...history].sort((a, b) => (a.date < b.date ? -1 : 1))) {
         if (h.items && h.items.length) {
           for (const it of h.items) {
-            rows.push([h.date, it.name, it.qty, it.price, it.qty * it.price]);
+            rows.push([dateText(h.date), it.name, it.qty, it.price, it.qty * it.price]);
           }
         } else {
-          rows.push([h.date, "(no item details)", h.count, "", h.total]);
+          rows.push([dateText(h.date), "(no item details)", h.count, "", h.total]);
         }
       }
       downloadFile(
         `george-lobster-sales-${todayKey()}.csv`,
-        rows.map((r) => r.map(q).join(",")).join("\n"),
+        "\uFEFF" + [...rows, ...totalRows].map((r) => r.map(q).join(",")).join("\n"),
         "text/csv"
       );
     };
@@ -320,6 +401,10 @@
             Close day &amp; save
           </button>
         </div>
+
+        <p className="muted hint">
+          Tip: tap a quantity and type a sum like 3+3+3+3, then press Enter (or tap outside) to get 12.
+        </p>
 
         {categories.map((cat) => (
           <section key={cat} className="cat">
@@ -481,6 +566,7 @@
                                         ))}
                                       </tbody>
                                     </table>
+                                      <SummaryTable items={h.items} />
                                     {mismatch && (
                                       <p className="muted hint">
                                         Note: the day's total was edited by hand
@@ -503,12 +589,18 @@
                   </tbody>
                 </table>
               </div>
+              <div className="table-wrap">
+                <SummaryTable
+                  title="All saved days: lobster & shrimp"
+                  hide={history.length < 2}
+                  items={history.flatMap((h) => h.items || [])}
+                />
+              </div>
               <p className="grand">
                 All saved days: <strong>{aed(grandTotal)}</strong>
               </p>
               <div className="actions">
                 <button onClick={exportCsv}>Export CSV</button>
-                <button onClick={exportJson}>Backup (JSON)</button>
               </div>
             </>
           )}
@@ -556,6 +648,8 @@
   .gl .detail-row td { background: #fffafa; padding: 8px 12px; }
   .gl table.detail th { font-size: 12px; color: #6b7280; text-transform: uppercase; }
   .gl table.detail td { border-bottom: 1px solid #f3f4f6; padding: 4px; white-space: normal; background: none; }
+  .gl table.detail.summary { margin-top: 12px; }
+  .gl table.detail tr.sum-total td { font-weight: 700; background: #fef2f2; }
   .gl .hint { font-size: 13px; margin: 6px 0; }
   .gl .grand { margin-top: 10px; text-align: right; }
   .gl .muted { color: #6b7280; }
