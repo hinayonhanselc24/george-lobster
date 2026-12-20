@@ -811,10 +811,6 @@ export default function App() {
         </button>
       </div>
 
-      <p className="muted hint">
-        Tip: tap a quantity and type a sum like 3+3+3+3, then press Enter (or tap outside) to get 12.
-      </p>
-
       {categories.map((cat) => (
         <section key={cat} className="cat">
           <h2>{cat}</h2>
