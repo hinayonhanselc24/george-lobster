@@ -103,50 +103,48 @@ function SummaryTable({ items, title = "Lobster & shrimp summary", hide = false 
     qty: a.qty + b.qty,
     sales: a.sales + b.sales,
   });
-  const lobster = sumOf(s[0], s[1]);
-  const shrimp = sumOf(s[2], s[3]);
+  const groups = [
+    { name: "Lobster", tone: "lobster", rows: [s[0], s[1]], total: sumOf(s[0], s[1]) },
+    { name: "Shrimp", tone: "shrimp", rows: [s[2], s[3]], total: sumOf(s[2], s[3]) },
+  ];
+  const sizeOf = (label) => (label.match(/\((.*)\)/) || [])[1] || label;
   return (
-    <table className="detail summary">
-      <thead>
-        <tr>
-          <th>{title}</th>
-          <th>Qty</th>
-          <th>Sales</th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr>
-          <td>{s[0].label}</td>
-          <td>{s[0].qty}</td>
-          <td>{aed(s[0].sales)}</td>
-        </tr>
-        <tr>
-          <td>{s[1].label}</td>
-          <td>{s[1].qty}</td>
-          <td>{aed(s[1].sales)}</td>
-        </tr>
-        <tr className="sum-total">
-          <td>Total lobster</td>
-          <td>{lobster.qty}</td>
-          <td>{aed(lobster.sales)}</td>
-        </tr>
-        <tr>
-          <td>{s[2].label}</td>
-          <td>{s[2].qty}</td>
-          <td>{aed(s[2].sales)}</td>
-        </tr>
-        <tr>
-          <td>{s[3].label}</td>
-          <td>{s[3].qty}</td>
-          <td>{aed(s[3].sales)}</td>
-        </tr>
-        <tr className="sum-total">
-          <td>Total shrimp</td>
-          <td>{shrimp.qty}</td>
-          <td>{aed(shrimp.sales)}</td>
-        </tr>
-      </tbody>
-    </table>
+    <div className="sum">
+      <div className="sum-title">{title}</div>
+      <div className="sum-grid">
+        {groups.map((g) => (
+          <div key={g.name} className={`sum-card ${g.tone}`}>
+            <div className="sum-head">
+              <span>{g.name} rolls</span>
+              <span className="sum-qty">{g.total.qty} sold</span>
+            </div>
+            <div className="sum-amount">
+              <small>AED</small>
+              {g.total.sales.toLocaleString("en-US")}
+            </div>
+            <div className="sum-rows">
+              {g.rows.map((r) => (
+                <div className="sum-row" key={r.label}>
+                  <div className="sum-row-top">
+                    <span>{sizeOf(r.label)}</span>
+                    <span>
+                      {r.qty} pcs · {aed(r.sales)}
+                    </span>
+                  </div>
+                  <div className="sum-bar">
+                    <i
+                      style={{
+                        width: `${g.total.sales ? (r.sales / g.total.sales) * 100 : 0}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
   );
 }
 
@@ -308,6 +306,109 @@ function Modal({ dialog, onClose, lock, onFail, onSuccess }) {
   );
 }
 
+// Pop-up that shows everything sold on one saved day, with a download button for that day
+function DayModal({ day, onClose, onDownload }) {
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    // Keep the page behind from scrolling while the pop-up is open
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.body.style.overflow = prev;
+    };
+  }, [onClose]);
+
+  const hasItems = day.items && day.items.length > 0;
+  const itemsTotal = (day.items || []).reduce((s, it) => s + it.qty * it.price, 0);
+  const mismatch = hasItems && itemsTotal !== day.total;
+
+  return (
+    <div
+      className="modal-backdrop"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        className="modal day-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Sales for ${day.date}`}
+      >
+        <div className="day-head">
+          <div>
+            <div className="day-kicker">Saved day</div>
+            <h3>{day.date}</h3>
+          </div>
+          <button className="day-x" onClick={onClose} aria-label="Close">
+            ✕
+          </button>
+        </div>
+
+        <div className="day-stats">
+          <div>
+            <span>Total sales</span>
+            <strong>{aed(day.total)}</strong>
+          </div>
+          <div>
+            <span>Items sold</span>
+            <strong>{day.count}</strong>
+          </div>
+        </div>
+
+        <div className="day-body">
+          {hasItems ? (
+            <>
+              <div className="table-wrap">
+                <table className="detail">
+                  <thead>
+                    <tr>
+                      <th>Food</th>
+                      <th>Qty</th>
+                      <th>Price</th>
+                      <th>Subtotal</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {day.items.map((it, idx) => (
+                      <tr key={`${it.id}-${it.price}-${idx}`}>
+                        <td>{it.name}</td>
+                        <td>{it.qty}</td>
+                        <td>{aed(it.price)}</td>
+                        <td>{aed(it.qty * it.price)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <SummaryTable items={day.items} />
+              {mismatch && (
+                <p className="muted hint">
+                  Note: the day's total was edited by hand ({aed(day.total)}), so it differs
+                  from the items above ({aed(itemsTotal)}).
+                </p>
+              )}
+            </>
+          ) : (
+            <p className="muted">No item details were saved for this day.</p>
+          )}
+        </div>
+
+        <div className="modal-actions day-actions">
+          <button onClick={onClose}>Close</button>
+          <button className="primary" onClick={onDownload}>
+            Download Excel
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function App() {
   const [items, setItems] = useState(loadItems);
   const [qty, setQty] = useState(() => load("gl_qty", {}));
@@ -316,7 +417,7 @@ export default function App() {
   const [history, setHistory] = useState(() => load("gl_history", []));
   const [editing, setEditing] = useState(false);
 
-  // Which saved day is expanded to show what was sold
+  // Which saved day is open in the pop-up
   const [openDate, setOpenDate] = useState(null);
 
   // Editing a saved day: the original date identifies the row, draft holds the changes
@@ -493,7 +594,6 @@ export default function App() {
   };
 
   // Saved days: view / edit / delete
-  const toggleOpen = (date) => setOpenDate((d) => (d === date ? null : date));
 
   const startEdit = async (h) => {
     if (!(await secretModal())) return;
@@ -586,7 +686,8 @@ export default function App() {
   };
 
   // Excel export (.xlsx): bold coloured header, columns sized to fit the text, frozen header row
-  const exportExcel = async () => {
+  // Pass a list of days and a label (the date) to export only those days; with no arguments it exports all saved days
+  const exportExcel = async (days = history, label = "") => {
     const ExcelJS = (await import("exceljs")).default;
     const wb = new ExcelJS.Workbook();
     const ws = wb.addWorksheet("Sales");
@@ -601,7 +702,11 @@ export default function App() {
     ws.mergeCells("A2:E2");
     sub.font = { color: { argb: "FF6B7280" } };
     sub.alignment = { horizontal: "center" };
-    const made = ws.addRow([`Sales report · exported ${todayKey()}`]);
+    const made = ws.addRow([
+      label
+        ? `Sales for ${label} · exported ${todayKey()}`
+        : `Sales report · exported ${todayKey()}`,
+    ]);
     ws.mergeCells("A3:E3");
     made.font = { italic: true, color: { argb: "FF6B7280" } };
     made.alignment = { horizontal: "center" };
@@ -626,7 +731,7 @@ export default function App() {
     ws.headerFooter.oddFooter = "&LFood Truck George Lobster&RPage &P of &N";
 
     // One row per item sold per day, oldest first
-    for (const h of [...history].sort((a, b) => (a.date < b.date ? -1 : 1))) {
+    for (const h of [...days].sort((a, b) => (a.date < b.date ? -1 : 1))) {
       if (h.items && h.items.length) {
         for (const it of h.items) {
           ws.addRow([h.date, it.name, it.qty, it.price, it.qty * it.price]);
@@ -638,16 +743,16 @@ export default function App() {
 
     // Totals for all saved days
     ws.addRow([]);
-    ws.addRow(["", "ALL DAYS TOTAL"]).font = { bold: true };
-    for (const s of summarize(history.flatMap((h) => h.items || []))) {
+    ws.addRow(["", label ? "DAY TOTAL" : "ALL DAYS TOTAL"]).font = { bold: true };
+    for (const s of summarize(days.flatMap((h) => h.items || []))) {
       ws.addRow(["", s.label, s.qty, "", s.sales]);
     }
     ws.addRow([
       "",
-      "All saved days (everything sold)",
-      history.reduce((sum, h) => sum + h.count, 0),
+      label ? "Everything sold this day" : "All saved days (everything sold)",
+      days.reduce((sum, h) => sum + h.count, 0),
       "",
-      history.reduce((sum, h) => sum + h.total, 0),
+      days.reduce((sum, h) => sum + h.total, 0),
     ]).font = { bold: true };
 
     // Number format and column widths that fit the text
@@ -665,7 +770,7 @@ export default function App() {
 
     const buffer = await wb.xlsx.writeBuffer();
     downloadFile(
-      `george-lobster-sales-${todayKey()}.xlsx`,
+      `george-lobster-sales-${label || todayKey()}.xlsx`,
       buffer,
       "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
     );
@@ -683,11 +788,14 @@ export default function App() {
       </header>
 
       <section className="summary">
-        <div>
+        <div className="stat hero">
           <span>Today's sales</span>
-          <strong>{aed(total)}</strong>
+          <strong>
+            <small>AED</small>
+            {total.toLocaleString("en-US")}
+          </strong>
         </div>
-        <div>
+        <div className="stat">
           <span>Items sold</span>
           <strong>{count}</strong>
         </div>
@@ -769,13 +877,6 @@ export default function App() {
                 </thead>
                 <tbody>
                   {history.map((h) => {
-                    const isOpen = openDate === h.date;
-                    const itemsTotal = (h.items || []).reduce(
-                      (s, it) => s + it.qty * it.price,
-                      0
-                    );
-                    const mismatch =
-                      h.items && h.items.length > 0 && itemsTotal !== h.total;
                     return (
                       <Fragment key={h.date}>
                         {editDate === h.date ? (
@@ -819,14 +920,14 @@ export default function App() {
                             </td>
                           </tr>
                         ) : (
-                          <tr className={isOpen ? "open-row" : ""}>
+                          <tr>
                             <td>
                               <button
                                 className="link"
-                                onClick={() => toggleOpen(h.date)}
-                                aria-expanded={isOpen}
+                                onClick={() => setOpenDate(h.date)}
+                                aria-haspopup="dialog"
                               >
-                                {isOpen ? "▾" : "▸"} {h.date}
+                                {h.date} ›
                               </button>
                             </td>
                             <td>{h.count}</td>
@@ -843,48 +944,6 @@ export default function App() {
                           </tr>
                         )}
 
-                        {isOpen && editDate !== h.date && (
-                          <tr className="detail-row">
-                            <td colSpan={4}>
-                              {h.items && h.items.length > 0 ? (
-                                <>
-                                  <table className="detail">
-                                    <thead>
-                                      <tr>
-                                        <th>Food</th>
-                                        <th>Qty</th>
-                                        <th>Price</th>
-                                        <th>Subtotal</th>
-                                      </tr>
-                                    </thead>
-                                    <tbody>
-                                      {h.items.map((it, idx) => (
-                                        <tr key={`${it.id}-${it.price}-${idx}`}>
-                                          <td>{it.name}</td>
-                                          <td>{it.qty}</td>
-                                          <td>{aed(it.price)}</td>
-                                          <td>{aed(it.qty * it.price)}</td>
-                                        </tr>
-                                      ))}
-                                    </tbody>
-                                  </table>
-                                  <SummaryTable items={h.items} />
-                                  {mismatch && (
-                                    <p className="muted hint">
-                                      Note: the day's total was edited by hand
-                                      ({aed(h.total)}), so it differs from the items above
-                                      ({aed(itemsTotal)}).
-                                    </p>
-                                  )}
-                                </>
-                              ) : (
-                                <p className="muted">
-                                  No item details were saved for this day.
-                                </p>
-                              )}
-                            </td>
-                          </tr>
-                        )}
                       </Fragment>
                     );
                   })}
@@ -902,14 +961,24 @@ export default function App() {
               All saved days: <strong>{aed(grandTotal)}</strong>
             </p>
             <div className="actions">
-              <button className="primary" onClick={exportExcel}>
-                Export Excel (.xlsx)
+              <button className="primary" onClick={() => exportExcel()}>
+                Export all days (.xlsx)
               </button>
               <button onClick={exportCsv}>Export CSV</button>
             </div>
           </>
         )}
       </section>
+
+      {openDate && history.some((x) => x.date === openDate) && !dialog && (
+        <DayModal
+          day={history.find((x) => x.date === openDate)}
+          onClose={() => setOpenDate(null)}
+          onDownload={() =>
+            exportExcel([history.find((x) => x.date === openDate)], openDate)
+          }
+        />
+      )}
 
       {dialog && (
         <Modal
@@ -926,59 +995,135 @@ export default function App() {
 }
 
 const css = `
-.gl { max-width: 720px; margin: 0 auto; padding: 16px; font-family: system-ui, sans-serif; color: #1f2937; }
-.gl header { text-align: center; margin-bottom: 12px; }
-.gl h1 { margin: 0; color: #b91c1c; }
-.gl header p { margin: 4px 0 0; color: #6b7280; }
-.gl .summary { display: flex; gap: 12px; position: sticky; top: 0; background: #fff; padding: 8px 0; z-index: 1; }
-.gl .summary div { flex: 1; background: #fef2f2; border-radius: 10px; padding: 12px; text-align: center; }
-.gl .summary span { display: block; font-size: 13px; color: #6b7280; }
-.gl .summary strong { font-size: 24px; color: #b91c1c; }
-.gl .actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0 16px; }
-.gl button { border: 1px solid #d1d5db; background: #fff; border-radius: 8px; padding: 8px 12px; cursor: pointer; font-size: 14px; }
-.gl button.primary { background: #b91c1c; color: #fff; border-color: #b91c1c; }
-.gl button.danger { color: #b91c1c; border-color: #fecaca; }
-.gl button.link { border: none; background: none; padding: 4px 0; color: #b91c1c; font-weight: 600; text-decoration: underline; }
-.gl .cat h2 { font-size: 15px; text-transform: uppercase; letter-spacing: .05em; color: #6b7280; border-bottom: 1px solid #e5e7eb; padding-bottom: 4px; }
-.gl .row { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid #f3f4f6; }
-.gl .info { flex: 1; }
-.gl .name { font-weight: 600; }
-.gl .price { font-size: 13px; color: #6b7280; }
-.gl .price-edit { font-size: 13px; color: #6b7280; }
-.gl .price-edit input { width: 70px; margin-left: 6px; padding: 2px 6px; }
-.gl .counter { display: flex; align-items: center; gap: 8px; }
-.gl .counter button { width: 34px; height: 34px; font-size: 18px; padding: 0; }
-.gl .counter .qty-input { width: 72px; height: 34px; text-align: center; font-weight: 600; font-size: 16px; border: 1px solid #d1d5db; border-radius: 8px; padding: 0 4px; -moz-appearance: textfield; }
-.gl .counter .qty-input::-webkit-outer-spin-button,
-.gl .counter .qty-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
-.gl .line { width: 90px; text-align: right; font-variant-numeric: tabular-nums; }
-.gl .table-wrap { overflow-x: auto; }
-.gl table { width: 100%; border-collapse: collapse; }
-.gl th, .gl td { text-align: left; padding: 6px 4px; border-bottom: 1px solid #f3f4f6; white-space: nowrap; }
-.gl td input { padding: 4px 6px; font-size: 14px; }
-.gl td input.narrow { width: 90px; }
-.gl .row-actions { display: flex; gap: 6px; justify-content: flex-end; }
-.gl .row-actions button { padding: 4px 10px; font-size: 13px; }
-.gl .editing-row { background: #fef2f2; }
-.gl .open-row { background: #fef2f2; }
-.gl tr.open-row .row-actions { visibility: hidden; }
-.gl .detail-row td { background: #fffafa; padding: 8px 12px; }
-.gl table.detail th { font-size: 12px; color: #6b7280; text-transform: uppercase; }
-.gl table.detail td { border-bottom: 1px solid #f3f4f6; padding: 4px; white-space: normal; background: none; }
-.gl table.detail.summary { margin-top: 12px; }
-.gl table.detail tr.sum-total td { font-weight: 700; background: #fef2f2; }
-.gl .hint { font-size: 13px; margin: 6px 0; }
-.gl .grand { margin-top: 10px; text-align: right; }
-.gl .muted { color: #6b7280; }
+.gl {
+  --ink: #1c1917; --muted: #78716c; --line: #ece9e6; --soft: #faf7f5;
+  --brand: #b91c1c; --radius: 16px;
+  --shadow: 0 1px 2px rgba(28, 25, 23, .04), 0 10px 28px -14px rgba(28, 25, 23, .22);
+  max-width: 760px; margin: 0 auto; padding: clamp(12px, 4vw, 24px);
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-size: clamp(13px, 1.2vw + 9.5px, 16px);
+  line-height: 1.45; color: var(--ink);
+  -webkit-text-size-adjust: 100%; text-size-adjust: 100%;
+}
+.gl *, .gl *::before, .gl *::after { box-sizing: border-box; }
 
-.gl .modal-backdrop { position: fixed; inset: 0; background: rgba(17, 24, 39, 0.5); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 100; }
-.gl .modal { background: #fff; border-radius: 14px; padding: 20px; width: 100%; max-width: 380px; box-shadow: 0 20px 40px rgba(0, 0, 0, 0.25); }
-.gl .modal h3 { margin: 0 0 8px; font-size: 18px; color: #1f2937; }
-.gl .modal-message { margin: 0 0 14px; color: #4b5563; font-size: 15px; white-space: pre-line; }
-.gl .modal-input { width: 100%; box-sizing: border-box; padding: 10px 12px; font-size: 16px; border: 1px solid #d1d5db; border-radius: 8px; }
-.gl .modal-error { margin: 8px 0 0; color: #b91c1c; font-size: 14px; }
-.gl .modal-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
-.gl .modal-actions button { padding: 9px 16px; }
-.gl button:disabled, .gl .modal-input:disabled { opacity: .5; cursor: not-allowed; }
+.gl header { text-align: center; margin: .4em 0 1em; }
+.gl h1 { margin: 0; font-size: 1.75em; line-height: 1.12; font-weight: 800; letter-spacing: -.025em; color: var(--brand); text-wrap: balance; }
+.gl header p { margin: .45em 0 0; font-size: .78em; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+
+.gl .summary { display: grid; grid-template-columns: 1.55fr 1fr; gap: .75em; position: sticky; top: 0; z-index: 5; padding: .6em 0 .8em; background: linear-gradient(#fff 72%, rgba(255, 255, 255, 0)); }
+.gl .stat { min-width: 0; border-radius: var(--radius); padding: .95em 1.05em; background: #fff; border: 1px solid var(--line); box-shadow: var(--shadow); }
+.gl .stat.hero { position: relative; overflow: hidden; color: #fff; border: none; background: radial-gradient(130% 150% at 0% 0%, #ef4444 0%, #b91c1c 38%, #450a0a 100%); }
+.gl .stat.hero::after { content: ""; position: absolute; right: -2.2em; top: -2.2em; width: 7em; height: 7em; border-radius: 50%; background: rgba(255, 255, 255, .09); }
+.gl .stat > span { display: block; font-size: .7em; letter-spacing: .14em; text-transform: uppercase; font-weight: 700; color: var(--muted); }
+.gl .stat.hero > span { color: rgba(255, 255, 255, .78); }
+.gl .stat strong { display: block; margin-top: .3em; font-size: 2em; line-height: 1.05; font-weight: 800; letter-spacing: -.03em; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.gl .stat strong small { font-size: .42em; letter-spacing: .12em; font-weight: 700; margin-right: .45em; opacity: .75; }
+
+.gl .actions { display: flex; gap: .55em; flex-wrap: wrap; margin: .5em 0 1em; }
+.gl button { font: inherit; font-size: .92em; font-weight: 600; color: var(--ink); background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: .62em 1em; cursor: pointer; transition: background .15s, border-color .15s, transform .08s, box-shadow .15s; }
+.gl button:hover { background: var(--soft); border-color: #d6d3d1; }
+.gl button:active { transform: scale(.98); }
+.gl button:focus-visible, .gl input:focus-visible { outline: 3px solid rgba(185, 28, 28, .35); outline-offset: 2px; }
+.gl button.primary { color: #fff; border-color: #991b1b; background: linear-gradient(180deg, #dc2626, #b91c1c); box-shadow: 0 8px 16px -8px rgba(185, 28, 28, .7); }
+.gl button.primary:hover { background: linear-gradient(180deg, #e11d1d, #a31515); }
+.gl button.danger { color: var(--brand); border-color: #fecaca; }
+.gl button.link { border: none; background: none; box-shadow: none; padding: .3em 0; color: var(--brand); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
 .gl button.danger-solid { background: #7f1d1d; border-color: #7f1d1d; }
+.gl button:disabled, .gl .modal-input:disabled { opacity: .5; cursor: not-allowed; }
+
+.gl .hint { font-size: .85em; margin: .5em 0; }
+.gl .muted { color: var(--muted); }
+
+.gl .cat { margin-top: 1.3em; }
+.gl .cat h2 { display: flex; align-items: center; gap: .6em; margin: 0 0 .3em; font-size: .72em; font-weight: 800; letter-spacing: .16em; text-transform: uppercase; color: var(--muted); }
+.gl .cat h2::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+
+.gl .row { display: grid; grid-template-columns: 1fr auto 6.2em; align-items: center; gap: .5em .9em; padding: .75em 0; border-bottom: 1px solid var(--line); }
+.gl .name { font-weight: 650; line-height: 1.25; }
+.gl .price { margin-top: .15em; font-size: .85em; color: var(--muted); }
+.gl .price-edit { font-size: .85em; color: var(--muted); }
+.gl .price-edit input { width: 5.5em; margin-left: .5em; padding: .3em .5em; border: 1px solid var(--line); border-radius: 8px; font: inherit; }
+.gl .counter { display: grid; grid-template-columns: 2.7em 5em 2.7em; gap: .4em; align-items: center; }
+.gl .counter button { height: 2.7em; padding: 0; font-size: 1.15em; border-radius: 12px; }
+.gl .counter .qty-input { width: 100%; height: 2.7em; text-align: center; font: inherit; font-weight: 700; font-size: 1.05em; border: 1px solid var(--line); border-radius: 12px; background: var(--soft); padding: 0 .3em; -moz-appearance: textfield; }
+.gl .counter .qty-input::-webkit-outer-spin-button, .gl .counter .qty-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.gl .line { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+.gl .table-wrap { overflow-x: auto; border-radius: 12px; }
+.gl table { width: 100%; border-collapse: collapse; }
+.gl th, .gl td { text-align: left; padding: .6em .5em; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.gl th { font-size: .7em; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); font-weight: 700; }
+.gl td input { padding: .35em .5em; font: inherit; font-size: .92em; border: 1px solid var(--line); border-radius: 8px; }
+.gl td input.narrow { width: 6.5em; }
+.gl .row-actions { display: flex; gap: .4em; justify-content: flex-end; }
+.gl .row-actions button { padding: .35em .8em; font-size: .85em; }
+.gl .editing-row { background: #fef2f2; }
+.gl table.detail th { font-size: .68em; }
+.gl table.detail td { border-bottom: 1px solid var(--line); padding: .4em .35em; white-space: normal; background: none; }
+.gl table.detail td:nth-child(n+2), .gl table.detail th { white-space: nowrap; }
+.gl .grand { margin: .9em 0 0; text-align: right; font-size: 1.05em; }
+.gl .grand strong { font-size: 1.15em; letter-spacing: -.01em; }
+
+.gl .sum { margin-top: 1em; white-space: normal; }
+.gl .sum-title { margin-bottom: .6em; font-size: .7em; letter-spacing: .14em; text-transform: uppercase; font-weight: 800; color: var(--muted); }
+.gl .sum-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(14em, 1fr)); gap: .8em; }
+.gl .sum-card { position: relative; overflow: hidden; border-radius: var(--radius); padding: 1.1em 1.05em 1em; background: #fff; border: 1px solid var(--line); box-shadow: var(--shadow); }
+.gl .sum-card::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 4px; background: var(--accent); }
+.gl .sum-card.lobster { --accent: linear-gradient(90deg, #dc2626, #f97316); }
+.gl .sum-card.shrimp { --accent: linear-gradient(90deg, #0d9488, #38bdf8); }
+.gl .sum-head { display: flex; justify-content: space-between; align-items: center; gap: .6em; font-weight: 700; }
+.gl .sum-qty { font-size: .78em; font-weight: 700; color: var(--muted); background: var(--soft); border: 1px solid var(--line); border-radius: 999px; padding: .1em .7em; white-space: nowrap; }
+.gl .sum-amount { margin: .25em 0 .8em; font-size: 2em; line-height: 1.1; font-weight: 800; letter-spacing: -.03em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.gl .sum-amount small { font-size: .42em; letter-spacing: .12em; font-weight: 700; color: var(--muted); margin-right: .45em; }
+.gl .sum-row + .sum-row { margin-top: .7em; }
+.gl .sum-row-top { display: flex; justify-content: space-between; gap: .6em; font-size: .88em; }
+.gl .sum-row-top span:first-child { color: var(--muted); font-weight: 600; }
+.gl .sum-row-top span:last-child { font-weight: 650; font-variant-numeric: tabular-nums; }
+.gl .sum-bar { height: .4em; margin-top: .4em; border-radius: 999px; background: #f1efed; overflow: hidden; }
+.gl .sum-bar i { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
+
+.gl .modal.day-modal { max-width: 38em; max-height: min(90vh, 54em); display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+.gl .day-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 1em; padding: 1.1em 1.2em .6em; }
+.gl .day-kicker { font-size: .7em; letter-spacing: .14em; text-transform: uppercase; font-weight: 800; color: var(--muted); }
+.gl .day-head h3 { margin: .1em 0 0; font-size: 1.5em; letter-spacing: -.02em; }
+.gl .day-x { width: 2.4em; height: 2.4em; padding: 0; border-radius: 50%; flex: none; line-height: 1; }
+.gl .day-stats { display: grid; grid-template-columns: 1.4fr 1fr; gap: .6em; padding: 0 1.2em .8em; }
+.gl .day-stats > div { min-width: 0; border-radius: 14px; padding: .7em .9em; background: var(--soft); border: 1px solid var(--line); }
+.gl .day-stats span { display: block; font-size: .68em; letter-spacing: .12em; text-transform: uppercase; font-weight: 700; color: var(--muted); }
+.gl .day-stats strong { display: block; margin-top: .15em; font-size: 1.4em; font-weight: 800; letter-spacing: -.02em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.gl .day-body { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 0 1.2em 1em; }
+.gl .day-actions button { white-space: nowrap; }
+.gl .day-actions { margin: 0; padding: .9em 1.2em 1.1em; border-top: 1px solid var(--line); background: #fff; }
+
+.gl .modal-backdrop { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(17, 24, 39, .55); backdrop-filter: blur(3px); }
+.gl .modal { width: 100%; max-width: 24em; padding: 1.3em; border-radius: 20px; background: #fff; box-shadow: 0 24px 60px rgba(0, 0, 0, .3); }
+.gl .modal h3 { margin: 0 0 .4em; font-size: 1.15em; letter-spacing: -.01em; }
+.gl .modal-message { margin: 0 0 1em; color: #57534e; white-space: pre-line; }
+.gl .modal-input { width: 100%; padding: .7em .85em; font: inherit; font-size: max(16px, 1em); border: 1px solid #d6d3d1; border-radius: 12px; }
+.gl .modal-error { margin: .6em 0 0; color: var(--brand); font-size: .9em; }
+.gl .modal-actions { display: flex; gap: .55em; justify-content: flex-end; margin-top: 1.1em; }
+.gl .modal-actions button { padding: .65em 1.1em; }
+
+@media (max-width: 480px) {
+  .gl .summary { grid-template-columns: 1.4fr 1fr; gap: .55em; }
+  .gl .stat { padding: .8em .85em; }
+  .gl .stat strong { font-size: 1.7em; }
+  .gl .row { grid-template-columns: 1fr auto; gap: .55em .6em; }
+  .gl .info { grid-column: 1; grid-row: 1; }
+  .gl .line { grid-column: 2; grid-row: 1; align-self: start; min-width: 0; }
+  .gl .counter { grid-column: 1 / -1; grid-row: 2; grid-template-columns: 3.2em 1fr 3.2em; gap: .5em; }
+  .gl .counter button, .gl .counter .qty-input { height: 3.1em; }
+  .gl .actions button { flex: 1 1 auto; }
+  .gl .sum-grid { grid-template-columns: 1fr; }
+  .gl .modal-actions button { flex: 1; }
+}
+
+@media (max-width: 340px) {
+  .gl .summary { grid-template-columns: 1fr; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gl button { transition: none; }
+}
 `;
