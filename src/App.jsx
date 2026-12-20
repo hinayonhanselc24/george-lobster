@@ -1,4 +1,4 @@
-﻿  import { useEffect, useMemo, useState } from "react";
+﻿  import { useEffect, useMemo, useRef, useState } from "react";
 
   // Prices are editable in the app. Double-check them against your real menu.
   const DEFAULT_ITEMS = [
@@ -520,15 +520,44 @@
         return next;
       });
 
-    // The + and − buttons change the number, so a saved sum no longer applies
+    // Remembers the current burst of + taps for each item: { base, n, t }
+    const burstRef = useRef({});
+
+    // The − button changes the number, so a saved sum no longer applies
     const change = (id, delta) => {
+      delete burstRef.current[id];
       setQty((q) => ({ ...q, [id]: Math.max(0, (q[id] || 0) + delta) }));
       clearExpr(id);
+    };
+
+    // The + button: taps in a row are counted together and shown in the box.
+    // 3 quick taps show "3". After a pause of 2 seconds, 2 more taps show "3+2", and so on.
+    const BURST_PAUSE_MS = 2000;
+    const addOne = (id) => {
+      const now = Date.now();
+      const b = burstRef.current[id];
+      let base;
+      let n;
+      if (b && now - b.t < BURST_PAUSE_MS) {
+        base = b.base;
+        n = b.n + 1;
+      } else {
+        const current = qty[id] || 0;
+        const e = exprs[id];
+        base = e && evalSum(e) === current ? e : current > 0 ? String(current) : "";
+        n = 1;
+      }
+      burstRef.current[id] = { base, n, t: now };
+      const expr = base ? `${base}+${n}` : String(n);
+      setQty((q) => ({ ...q, [id]: evalSum(expr) }));
+      if (expr.includes("+")) setExprs((e) => ({ ...e, [id]: expr }));
+      else clearExpr(id);
     };
 
     // Type the quantity directly, as a number or a sum like "3+6" (the text is kept for display)
     const setQtyValue = (id, text) => {
       const clean = String(text).replace(/\s+/g, "");
+      delete burstRef.current[id];
       setQty((q) => ({ ...q, [id]: evalSum(clean) }));
       if (/\d[+-]/.test(clean)) setExprs((e) => ({ ...e, [id]: clean }));
       else clearExpr(id);
@@ -936,7 +965,7 @@
                         onCommit={(v) => setQtyValue(i.id, v)}
                         label={`Quantity for ${i.name}`}
                       />
-                      <button onClick={() => change(i.id, 1)} aria-label={`Add one ${i.name}`}>
+                      <button onClick={() => addOne(i.id)} aria-label={`Add one ${i.name}`}>
                         +
                       </button>
                     </div>
