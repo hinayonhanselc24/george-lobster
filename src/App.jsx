@@ -946,22 +946,6 @@ export default function App() {
                 </tbody>
               </table>
             </div>
-            <div className="table-wrap">
-              <SummaryTable
-                title="All saved days: lobster & shrimp"
-                hide={history.length < 2}
-                items={history.flatMap((h) => h.items || [])}
-              />
-            </div>
-            <p className="grand">
-              All saved days: <strong>{aed(grandTotal)}</strong>
-            </p>
-            <div className="actions">
-              <button className="primary" onClick={() => exportExcel()}>
-                Export all days (.xlsx)
-              </button>
-              <button onClick={exportCsv}>Export CSV</button>
-            </div>
           </>
         )}
       </section>
